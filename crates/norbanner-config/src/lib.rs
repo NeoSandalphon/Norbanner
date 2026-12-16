@@ -203,6 +203,16 @@ section!(
         /// A soft neon light around the windows' area, in the playing
         /// song's cover colour, beating with the music.
         neon_frame: bool = true,
+        /// How fast the neon wave travels (1 = the design's rhythm).
+        neon_speed: f32 = 1.0,
+        /// Thickness multiplier of the neon tube (1 = the design's width).
+        neon_width: f32 = 1.0,
+        /// How far the neon glow reaches inward (1 = the design's reach).
+        neon_height: f32 = 1.0,
+        /// How strongly the music expands the neon glow (0 = none).
+        neon_expand: f32 = 1.0,
+        /// Brightness multiplier of the neon light (1 = the design's).
+        neon_intensity: f32 = 1.0,
         /// How hard the shell works for its looks: `max` (performance
         /// first), `balanced` or `visual` (looks first). See
         /// `Appearance::performance`.
@@ -308,13 +318,27 @@ section!(
         /// first pin or unpin in the bar starts this list from them.
         #[serde(skip_serializing_if = "Option::is_none")]
         pins: Option<Vec<String>> = None,
+        /// The user's app folders beside the pins (Games, Office…), each
+        /// opening as a bubble of its apps.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        folders: Vec<BarFolder> = Vec::new(),
     }
 );
+
+/// An app folder in the bar: a name the user gave it and its apps' ids.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarFolder {
+    pub name: String,
+    pub apps: Vec<String>,
+}
 
 section!(
     /// The drawer at the top: date, calendar, media, resources.
     Dashboard {
         enabled: bool = true,
+        /// Ordered dashboard tabs. `terminal` is available but hidden by default.
+        sections: Vec<String> = vec!["dashboard".into(), "media".into(), "performance".into(), "weather".into(), "workspaces".into()],
         show_on_hover: bool = true,
         drag_threshold: f32 = 50.0,
         /// The edge it opens from: top (the default), bottom, left or right.
@@ -332,6 +356,10 @@ section!(
         /// How the playing song looks: `front` (the cover fills the card,
         /// the title over it) or `classic` (a round cover in a progress arc).
         media_style: String = "front".into(),
+        /// Performance page arrangement: `rings`, `tiles` or `caelestia`.
+        performance_style: String = "rings".into(),
+        /// Local image/GIF path or an HTTPS URL for the Dashboard mascot.
+        mascot: String = String::new(),
         /// Size of the dashboard, 1 = normal.
         scale: f32 = 1.0,
     }
@@ -751,6 +779,10 @@ section!(
         sample_screen: bool = true,
         /// Show the Desktop folder's files and shortcuts.
         icons: bool = true,
+        /// Desktop icon size preset: `small`, `medium`, `large` or `custom`.
+        icon_size: String = "medium".into(),
+        /// Custom desktop icon size, in logical pixels (16–64).
+        custom_icon_size: u32 = 46,
         /// What an icon does under the pointer: `lift`, `glow`, `tile` or
         /// `none`.
         hover_effect: String = "lift".into(),
@@ -768,6 +800,11 @@ section!(
         icon_categories: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new(),
         /// Each category box's place, columns and state, by category key.
         fences: std::collections::BTreeMap<String, FenceSetting> = std::collections::BTreeMap::new(),
+        /// An animated wallpaper behind the icons and widgets: a GIF or a
+        /// video file. Empty: Windows' wallpaper shows. Wallpaper Engine,
+        /// while it runs, always comes first.
+        #[serde(skip_serializing_if = "String::is_empty")]
+        live_wallpaper: String = String::new(),
         /// Arrangements the user saved as themes.
         themes: Vec<DesktopTheme> = Vec::new(),
         /// The widgets of each arrangement of screens (keyed by their sizes,
@@ -782,6 +819,19 @@ section!(
         ],
     }
 );
+
+impl Desktop {
+    /// The desktop icon image size selected by the user, in logical pixels.
+    #[must_use]
+    pub fn icon_size_px(&self) -> u32 {
+        match self.icon_size.as_str() {
+            "small" => 32,
+            "large" => 64,
+            "custom" => self.custom_icon_size,
+            _ => 46,
+        }
+    }
+}
 
 section!(
     /// The whole configuration.
@@ -812,6 +862,11 @@ impl Config {
         b.smoothing = b.smoothing.clamp(0.0, 80.0);
         let a = &mut self.appearance;
         a.anim_scale = a.anim_scale.clamp(0.0, 5.0);
+        a.neon_speed = a.neon_speed.clamp(0.25, 4.0);
+        a.neon_width = a.neon_width.clamp(0.25, 4.0);
+        a.neon_height = a.neon_height.clamp(0.25, 4.0);
+        a.neon_expand = a.neon_expand.clamp(0.0, 3.0);
+        a.neon_intensity = a.neon_intensity.clamp(0.2, 2.0);
         for scale in [
             &mut a.rounding,
             &mut a.spacing,
@@ -866,12 +921,20 @@ impl Config {
         if !matches!(self.dashboard.media_style.as_str(), "front" | "classic") {
             self.dashboard.media_style = "front".into();
         }
+        self.dashboard.mascot = self.dashboard.mascot.trim().chars().take(2048).collect();
         if !matches!(
             self.desktop.hover_effect.as_str(),
             "lift" | "glow" | "tile" | "none"
         ) {
             self.desktop.hover_effect = "lift".into();
         }
+        if !matches!(
+            self.desktop.icon_size.as_str(),
+            "small" | "medium" | "large" | "custom"
+        ) {
+            self.desktop.icon_size = "medium".into();
+        }
+        self.desktop.custom_icon_size = self.desktop.custom_icon_size.clamp(16, 64);
         if !matches!(self.desktop.arrange.as_str(), "free" | "categories") {
             self.desktop.arrange = "free".into();
         }
@@ -1092,8 +1155,50 @@ mod tests {
         assert_eq!(config.border.rounding, 25.0);
         assert!(config.bar.clock.show_date);
         assert!(config.bar.clock.show_icon);
+        assert_eq!(config.desktop.icon_size, "medium");
+        assert_eq!(config.desktop.icon_size_px(), 46);
         assert_eq!(config.bar.entries.len(), 11);
+        assert_eq!(config.dashboard.sections.len(), 5);
+        assert!(!config.dashboard.sections.iter().any(|id| id == "terminal"));
         Ok(())
+    }
+
+    #[test]
+    fn custom_desktop_icon_size_is_clamped_to_supported_range() {
+        let mut config = Config::default();
+        config.desktop.icon_size = "custom".into();
+        config.desktop.custom_icon_size = 100;
+
+        let config = config.sanitized();
+
+        assert_eq!(config.desktop.icon_size_px(), 64);
+    }
+
+    #[test]
+    fn desktop_icon_presets_resolve_to_their_sizes() {
+        let small = Desktop {
+            icon_size: "small".into(),
+            ..Desktop::default()
+        };
+        assert_eq!(small.icon_size_px(), 32);
+        let large = Desktop {
+            icon_size: "large".into(),
+            ..Desktop::default()
+        };
+        assert_eq!(large.icon_size_px(), 64);
+    }
+
+    #[test]
+    fn unknown_desktop_icon_size_uses_the_legacy_medium_size() {
+        let mut config = Config::default();
+        config.desktop.icon_size = "unknown".into();
+        config.desktop.custom_icon_size = 4;
+
+        let config = config.sanitized();
+
+        assert_eq!(config.desktop.icon_size, "medium");
+        assert_eq!(config.desktop.icon_size_px(), 46);
+        assert_eq!(config.desktop.custom_icon_size, 16);
     }
 
     #[test]
@@ -1123,17 +1228,41 @@ mod tests {
     }
 
     #[test]
+    fn custom_desktop_icon_size_round_trips_through_shell_json() -> Result<(), serde_json::Error> {
+        let mut config = Config::default();
+        config.desktop.icon_size = "custom".into();
+        config.desktop.custom_icon_size = 37;
+
+        let saved = serde_json::to_value(&config)?;
+        assert_eq!(saved["desktop"]["iconSize"], "custom");
+        assert_eq!(saved["desktop"]["customIconSize"], 37);
+        let loaded: Config = serde_json::from_value(saved)?;
+        assert_eq!(loaded.desktop, config.desktop);
+        Ok(())
+    }
+
+    #[test]
     fn sanitizes_out_of_range_values() {
         let mut config = Config::default();
         config.border.thickness = 500.0;
         config.appearance.anim_scale = -1.0;
         config.dashboard.scale = 9.0;
         config.dashboard.lyrics_animation = "spin".into();
+        config.appearance.neon_speed = 99.0;
+        config.appearance.neon_width = 0.0;
+        config.appearance.neon_height = 99.0;
+        config.appearance.neon_expand = -2.0;
+        config.appearance.neon_intensity = 99.0;
         let config = config.sanitized();
         assert_eq!(config.border.thickness, 60.0);
         assert_eq!(config.appearance.anim_scale, 0.0);
         assert_eq!(config.dashboard.scale, 1.5);
         assert_eq!(config.dashboard.lyrics_animation, "sweep");
+        assert_eq!(config.appearance.neon_speed, 4.0);
+        assert_eq!(config.appearance.neon_width, 0.25);
+        assert_eq!(config.appearance.neon_height, 4.0);
+        assert_eq!(config.appearance.neon_expand, 0.0);
+        assert_eq!(config.appearance.neon_intensity, 2.0);
     }
 
     #[test]
@@ -1148,6 +1277,20 @@ mod tests {
         )?;
         assert!(config.bar.clock.show_seconds);
         assert!(config.bar.clock.show_icon);
+        assert!(config.bar.persistent);
+        let _ = fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn patch_changes_the_bar_side_without_losing_the_rest() -> Result<(), ConfigError> {
+        let dir =
+            env::temp_dir().join(format!("norbanner-config-side-test-{}", std::process::id()));
+        let path = dir.join("shell.json");
+        let _ = fs::remove_file(&path);
+        save(&path, &Config::default())?;
+        let config = patch(&path, serde_json::json!({"bar": {"side": "bottom"}}))?;
+        assert_eq!(config.bar.side, Side::Bottom);
         assert!(config.bar.persistent);
         let _ = fs::remove_dir_all(dir);
         Ok(())

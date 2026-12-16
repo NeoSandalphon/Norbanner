@@ -15,6 +15,8 @@ export type LyricsAnimation = typeof LYRICS_ANIMATIONS[number];
 export interface Entry { id: string; enabled: boolean }
 export const HOVER_EFFECTS = ["lift", "glow", "tile", "none"] as const;
 export type HoverEffect = typeof HOVER_EFFECTS[number];
+export const DESKTOP_ICON_SIZES = ["small", "medium", "large", "custom"] as const;
+export type DesktopIconSize = typeof DESKTOP_ICON_SIZES[number];
 /** A widget on the desktop, as `shell.json` keeps it. */
 export interface DeskWidget {
   kind: string; style: string; color: string; background: string; screen: number;
@@ -39,6 +41,12 @@ export interface Config {
     startupAnimation: boolean;
     shutdownAnimation: boolean;
     neonFrame?: boolean;
+    /** Neon wave speed, tube width, glow reach, beat expansion and brightness. */
+    neonSpeed?: number;
+    neonWidth?: number;
+    neonHeight?: number;
+    neonExpand?: number;
+    neonIntensity?: number;
     performance?: "max" | "balanced" | "visual";
     transparency: { enabled: boolean; base: number; layers: number };
   };
@@ -69,13 +77,17 @@ export interface Config {
     popouts: { activeWindow: boolean; tray: boolean; statusIcons: boolean };
   };
   dashboard: {
-    enabled: boolean; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
+    enabled: boolean; sections?: string[]; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
     /** The screen edge the dashboard opens from. */
     side: "left" | "right" | "top" | "bottom";
     /** The lyrics island, how its lyrics move, and the dashboard's size (1 = normal). */
     lyrics: boolean; lyricsAnimation: LyricsAnimation; scale: number;
     /** How the playing song looks: the cover filling the card, or round. */
     mediaStyle?: "front" | "classic";
+    /** Arrangement of the Performance page gauges. */
+    performanceStyle?: "rings" | "tiles" | "caelestia";
+    /** Local GIF/image path or an HTTPS URL for the Dashboard mascot. */
+    mascot?: string;
   };
   launcher: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; maxShown: number;
@@ -101,6 +113,10 @@ export interface Config {
   /** Norbanner's own desktop; its widgets are arranged on the desktop itself. */
   desktop: {
     enabled: boolean;
+    /** Desktop icon size preset. */
+    iconSize?: DesktopIconSize;
+    /** Custom desktop icon size, in logical pixels (16–64). */
+    customIconSize?: number;
     /** Draw the wallpaper behind the desktop (off shows the real one). */
     wallpaper?: boolean;
     /** Read the colours from the screen itself instead of the wallpaper file. */
