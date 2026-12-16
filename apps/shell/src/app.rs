@@ -532,8 +532,11 @@ impl HiddenLayers {
         // Waits for the frame with the layers gone to be composed: one
         // frame, not a fixed sleep, so the desktop barely blinks.
         // SAFETY: A plain wait for the compositor.
-        unsafe {
-            let _ = DwmFlush();
+        let flushed = unsafe { DwmFlush() }.is_ok();
+        if !flushed {
+            // No compositor to wait on: give the desktop the time it took
+            // before instead of capturing the layers half hidden.
+            std::thread::sleep(Duration::from_millis(120));
         }
         Self { layers }
     }

@@ -435,7 +435,8 @@ section!(
         style: String = String::new(),
         /// Theme colour it is drawn in: `primary`, `secondary` or `tertiary`.
         color: String = "primary".into(),
-        /// Card behind it: `glass` (frosted wallpaper), `solid` or `none`.
+        /// Card behind it: `glass` (frosted wallpaper), `liquid`, `frosted`,
+        /// `dark`, `solid` or `none`.
         background: String = "glass".into(),
         /// Which screen: 0 is the main one, then the others left to right.
         screen: u32 = 0,
@@ -1263,6 +1264,26 @@ mod tests {
         assert_eq!(config.appearance.neon_height, 4.0);
         assert_eq!(config.appearance.neon_expand, 0.0);
         assert_eq!(config.appearance.neon_intensity, 2.0);
+    }
+
+    #[test]
+    fn keeps_every_widget_background_style() {
+        for style in ["glass", "liquid", "frosted", "dark", "solid", "none"] {
+            let mut config = Config::default();
+            config.desktop.widgets.push(Widget {
+                background: style.into(),
+                ..Default::default()
+            });
+            let last = config.desktop.widgets.len() - 1;
+            assert_eq!(config.sanitized().desktop.widgets[last].background, style);
+        }
+        let mut config = Config::default();
+        config.desktop.widgets.push(Widget {
+            background: "marble".into(),
+            ..Default::default()
+        });
+        let last = config.desktop.widgets.len() - 1;
+        assert_eq!(config.sanitized().desktop.widgets[last].background, "glass");
     }
 
     #[test]
