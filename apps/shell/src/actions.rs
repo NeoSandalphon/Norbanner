@@ -116,6 +116,8 @@ pub enum Action {
     /// Closes a background app from the tray bubble.
     CloseTrayApp(String),
     OpenNetworkSettings,
+    /// Opens the menu of installed input languages beside the pointer.
+    ShowLanguages,
     OpenBluetoothSettings,
     OpenSoundSettings,
     OpenPowerSettings,

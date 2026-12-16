@@ -2828,6 +2828,55 @@ impl App {
         }
     }
 
+    /// The menu of installed input languages, opened from the bar's language
+    /// indicator: choosing one asks the window in front for it, as the
+    /// Windows taskbar does, without stealing its focus.
+    fn show_languages(&mut self) {
+        use crate::menu::Entry;
+        let Some(i) = self.pointer_screen() else {
+            return;
+        };
+        // Taken before the menu opens: the menu itself becomes foreground.
+        let context = norbanner_shell::keyboard::Context::current();
+        let layouts = norbanner_shell::keyboard::layouts(strings::word("bt_keyboard"));
+        if layouts.is_empty() {
+            return;
+        }
+        let entries: Vec<Entry> = layouts
+            .iter()
+            .enumerate()
+            .map(|(n, layout)| {
+                Entry::Check(
+                    1 + n as u32,
+                    layout.name.clone(),
+                    context.as_ref().is_some_and(|c| c.layout == layout.handle),
+                )
+            })
+            .collect();
+        let mut point = POINT::default();
+        // SAFETY: Out-pointer is a valid local.
+        let at = if unsafe { GetCursorPos(&mut point) }.is_ok() {
+            (point.x, point.y)
+        } else {
+            (self.screens[i].rect.left, self.screens[i].rect.top)
+        };
+        let owner = self.screens[i].hwnd;
+        let chosen = crate::menu::show_entries(self.menu_ctx(), owner, at.0, at.1, &entries);
+        if let (Some(n), Some(context)) = (chosen, context)
+            && let Some(layout) = layouts.get((n - 1) as usize)
+            && let Err(error) = context.request(layout.handle)
+        {
+            norbanner_shell::log::line(&format!("language: {error}"));
+        }
+        // The indicator follows straight away; the once-a-second poll (second)
+        // also picks it up.
+        let layout = system::input_language();
+        if layout != self.state.kb_layout {
+            self.state.kb_layout = layout;
+            self.mark_all_dirty();
+        }
+    }
+
     /// The screen under the pointer, else the first.
     fn pointer_screen(&self) -> Option<usize> {
         let mut point = POINT::default();
@@ -3771,6 +3820,7 @@ impl App {
                 }
             }
             Action::OpenNetworkSettings => open_uri("ms-settings:network"),
+            Action::ShowLanguages => self.show_languages(),
             Action::OpenBluetoothSettings => open_uri("ms-settings:bluetooth"),
             Action::OpenSoundSettings => open_uri("ms-settings:sound"),
             Action::OpenPowerSettings => {
