@@ -2837,7 +2837,10 @@ impl App {
             return;
         };
         // Taken before the menu opens: the menu itself becomes foreground.
-        let context = norbanner_shell::keyboard::Context::current();
+        // No window in front means there is nothing to switch the layout of.
+        let Some(context) = norbanner_shell::keyboard::Context::current() else {
+            return;
+        };
         let layouts = norbanner_shell::keyboard::layouts(strings::word("bt_keyboard"));
         if layouts.is_empty() {
             return;
@@ -2849,7 +2852,7 @@ impl App {
                 Entry::Check(
                     1 + n as u32,
                     layout.name.clone(),
-                    context.as_ref().is_some_and(|c| c.layout == layout.handle),
+                    context.layout == layout.handle,
                 )
             })
             .collect();
@@ -2862,19 +2865,15 @@ impl App {
         };
         let owner = self.screens[i].hwnd;
         let chosen = crate::menu::show_entries(self.menu_ctx(), owner, at.0, at.1, &entries);
-        if let (Some(n), Some(context)) = (chosen, context)
-            && let Some(layout) = layouts.get((n - 1) as usize)
+        if let Some(layout) = chosen
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|k| layouts.get(k as usize))
             && let Err(error) = context.request(layout.handle)
         {
             norbanner_shell::log::line(&format!("language: {error}"));
         }
-        // The indicator follows straight away; the once-a-second poll (second)
-        // also picks it up.
-        let layout = system::input_language();
-        if layout != self.state.kb_layout {
-            self.state.kb_layout = layout;
-            self.mark_all_dirty();
-        }
+        // The request is posted asynchronously; the once-a-second poll
+        // (second) notices the new layout and redraws the indicator.
     }
 
     /// The screen under the pointer, else the first.
