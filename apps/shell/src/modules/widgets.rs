@@ -735,6 +735,27 @@ fn card(ui: &mut Ui, widget: &Widget, r: Rect, bounds: Rect) {
     match widget.background.as_str() {
         "none" => {}
         "liquid" => liquid_glass(ui, r, radius, bounds),
+        "frosted" => {
+            // The same glass, veiled by the blurred picture.
+            liquid_glass(ui, r, radius, bounds);
+            if let Some((generation, image)) = ui.state.backdrop.clone() {
+                let key = state::image_key(&format!("desk-glass:{generation}"));
+                ui.p.faded(0.9, |painter| {
+                    painter.image_window(key, &image, bounds, r, radius)
+                });
+            }
+        }
+        "dark" => {
+            // Frosted, darker (brightness -0.3).
+            liquid_glass(ui, r, radius, bounds);
+            if let Some((generation, image)) = ui.state.backdrop.clone() {
+                let key = state::image_key(&format!("desk-glass:{generation}"));
+                ui.p.faded(0.9, |painter| {
+                    painter.image_window(key, &image, bounds, r, radius)
+                });
+            }
+            ui.p.rect(r, radius, Color::rgba(0.0, 0.0, 0.0, 0.3));
+        }
         "solid" => ui.p.rect(r, radius, p.surface_container.with_alpha(0.92)),
         _ => {
             match ui.state.backdrop.clone() {
@@ -4081,7 +4102,7 @@ fn inspector(ui: &mut Ui, bounds: Rect, safe: Rect, index: usize, widget: &Widge
         y += 32.0 + 18.0;
         // Background.
         y = section(ui, x + pad, y, word("menu_background"));
-        let items = ["glass", "liquid", "solid", "none"]
+        let items = ["glass", "liquid", "frosted", "dark", "solid", "none"]
             .iter()
             .map(|b| {
                 (

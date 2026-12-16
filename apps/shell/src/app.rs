@@ -433,17 +433,19 @@ fn full_screen_app() -> bool {
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
     };
     use windows::Win32::UI::Shell::{
-        QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
+        QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+        SHQueryUserNotificationState,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetClassNameW, GetForegroundWindow, GetWindowRect,
     };
     // SAFETY: plain queries; the monitor info is filled by Windows.
     unsafe {
-        // Exclusive full screen and presentations are reported...
+        // Exclusive full screen, a full-screen app and presentations are
+        // reported...
         if matches!(
             SHQueryUserNotificationState(),
-            Ok(QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
+            Ok(QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
         ) {
             return true;
         }
@@ -452,7 +454,9 @@ fn full_screen_app() -> bool {
         // of ours, counts as one.
         let hwnd = GetForegroundWindow();
         if hwnd.0.is_null() {
-            return false;
+            // Exclusive full screen can leave no foreground window: better
+            // skip the capture than take whatever is shown.
+            return true;
         }
         let mut class = [0u16; 64];
         let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
@@ -488,12 +492,19 @@ struct HiddenLayers {
 
 impl HiddenLayers {
     fn hide(layers: Vec<isize>) -> Self {
+        use windows::Win32::Graphics::Dwm::DwmFlush;
         use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
         for &layer in &layers {
             // SAFETY: Hides our own windows only.
             unsafe {
                 let _ = ShowWindow(HWND(layer as *mut _), SW_HIDE);
             }
+        }
+        // Waits for the frame with the layers gone to be composed: one
+        // frame, not a fixed sleep, so the desktop barely blinks.
+        // SAFETY: A plain wait for the compositor.
+        unsafe {
+            let _ = DwmFlush();
         }
         Self { layers }
     }
@@ -1387,7 +1398,6 @@ impl App {
                         return;
                     }
                     let layers = HiddenLayers::hide(layers);
-                    std::thread::sleep(Duration::from_millis(120));
                     // The capture is of this rect: scale it to its own
                     // size, not the largest monitor's.
                     let side = (rect.right - rect.left)
