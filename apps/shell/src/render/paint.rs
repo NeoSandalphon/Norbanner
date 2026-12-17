@@ -27,6 +27,7 @@ use windows::{
             ID2D1BitmapBrush1, ID2D1Geometry, ID2D1GradientStopCollection1, ID2D1Image,
             ID2D1SolidColorBrush, ID2D1StrokeStyle,
         },
+        Direct3D11::{ID3D11RenderTargetView, ID3D11Texture2D},
         DirectWrite::{
             DWRITE_FONT_AXIS_VALUE, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
             DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -380,6 +381,9 @@ pub struct Painter<'a> {
     clips: Vec<RECT>,
     /// Drawing into a tilted widget's own bitmap, where lenses cannot go.
     tilted: bool,
+    /// While a tilted widget is drawn: its top-left corner on the screen,
+    /// in physical pixels, to map the wallpaper into the bitmap's pixels.
+    tilt_origin: Option<(f32, f32)>,
     pub opacity: f32,
     /// How liquid glass looks in this frame (sizes in logical pixels) and
     /// its colour, while that theme is on.
@@ -396,6 +400,7 @@ impl<'a> Painter<'a> {
             transforms: Vec::new(),
             clips: Vec::new(),
             tilted: false,
+            tilt_origin: None,
             opacity: 1.0,
             glass: None,
         }
@@ -1449,14 +1454,17 @@ impl<'a> Painter<'a> {
     }
 
     /// A pane of liquid glass over what was drawn so far. `false` when the
-    /// theme is off or it cannot go here (a widget turned in depth): the
-    /// caller draws its usual card.
+    /// theme is off or it cannot go here (a widget turned in depth with no
+    /// bitmap target): the caller draws its usual card.
     pub fn lens(&mut self, r: Rect, radius: f32) -> bool {
-        let Some((look, colour)) = self.glass.clone() else {
+        let Some((mut look, colour)) = self.glass.clone() else {
             return false;
         };
         let m = self.current();
-        if self.tilted || m.M12.abs() > 1.0e-4 || m.M21.abs() > 1.0e-4 {
+        if (self.tilted && self.tilt_origin.is_none())
+            || m.M12.abs() > 1.0e-4
+            || m.M21.abs() > 1.0e-4
+        {
             return false;
         }
         let Some((rtv, width, height)) = self.gpu.target.borrow().clone() else {
@@ -1475,6 +1483,17 @@ impl<'a> Painter<'a> {
         );
         let half = rect.w.min(rect.h) / 2.0;
         let shadow = 16.0 * s;
+        // A tilted widget draws in pixels local to its own bitmap: move the
+        // pictures' uv offsets so they sample where the widget really is.
+        if let Some((ox, oy)) = self.tilt_origin {
+            for picture in [&mut look.wallpaper, &mut look.behind]
+                .into_iter()
+                .flatten()
+            {
+                picture.cover[2] += ox * picture.cover[0];
+                picture.cover[3] += oy * picture.cover[1];
+            }
+        }
         let mut clip = RECT {
             left: ((rect.x - shadow).floor() as i32).max(0),
             top: ((rect.y - shadow).floor() as i32).max(0),
@@ -1596,6 +1615,9 @@ impl<'a> Painter<'a> {
         {
             return None;
         }
+        let dpi = self.dpi_scale();
+        let m = self.current();
+        let origin = ((r.x * m.M11 + m.M31) * dpi, (r.y * m.M22 + m.M32) * dpi);
         let dc = self.gpu.dc.clone();
         // SAFETY: The bitmap is this device's; `end_tilt` puts the previous
         // target back.
@@ -1629,6 +1651,30 @@ impl<'a> Painter<'a> {
                 None => dc.CreateBitmap(size, None, 0, &properties).ok()?,
             };
             let previous = dc.GetTarget().ok()?;
+            // A lens (the liquid glass pane) can render into this bitmap's
+            // own surface, then turn with everything else in it.
+            let view = bitmap
+                .GetSurface()
+                .ok()
+                .and_then(|surface| surface.cast::<ID3D11Texture2D>().ok())
+                .and_then(|texture| {
+                    let mut view: Option<ID3D11RenderTargetView> = None;
+                    self.gpu
+                        .d3d
+                        .CreateRenderTargetView(&texture, None, Some(&mut view))
+                        .ok()?;
+                    view
+                });
+            let target = view.map(|view| {
+                self.gpu
+                    .target
+                    .borrow_mut()
+                    .replace((view, size.width, size.height))
+            });
+            let previous_origin = self.tilt_origin;
+            if target.is_some() {
+                self.tilt_origin = Some(origin);
+            }
             dc.SetTarget(&bitmap);
             self.tilted = true;
             dc.Clear(Some(&D2D1_COLOR_F::default()));
@@ -1638,6 +1684,8 @@ impl<'a> Painter<'a> {
             Some(Tilt {
                 bitmap,
                 previous,
+                target,
+                previous_origin,
                 rect: r,
                 degrees,
                 pitch,
@@ -1652,6 +1700,8 @@ impl<'a> Painter<'a> {
         let Some(Tilt {
             bitmap,
             previous,
+            target,
+            previous_origin,
             rect: r,
             degrees,
             pitch,
@@ -1665,6 +1715,10 @@ impl<'a> Painter<'a> {
         unsafe {
             dc.SetTarget(&previous);
             self.tilted = false;
+            if let Some(old) = target {
+                *self.gpu.target.borrow_mut() = old;
+            }
+            self.tilt_origin = previous_origin;
             // Drawn at the origin so the turn is about the widget's middle.
             self.transforms
                 .push(Matrix3x2::translation(r.x, r.y) * self.current());
@@ -1897,6 +1951,8 @@ impl Drop for Painter<'_> {
 pub struct Tilt {
     bitmap: ID2D1Bitmap1,
     previous: windows::Win32::Graphics::Direct2D::ID2D1Image,
+    target: Option<Option<(ID3D11RenderTargetView, u32, u32)>>,
+    previous_origin: Option<(f32, f32)>,
     rect: Rect,
     degrees: f32,
     pitch: f32,
