@@ -457,7 +457,9 @@ section!(
         background: String = "glass".into(),
         /// Which screen: 0 is the main one, then the others left to right.
         screen: u32 = 0,
-        /// Top-left corner as a fraction of the screen (0–1), so widgets keep
+        /// Kept where it is: dragging it does not move or resize it.
+        locked: bool = false,
+        /// Top-left corner as a fraction of the screen (0-1), so widgets keep
         /// their place when the resolution changes.
         x: f32 = 0.1,
         y: f32 = 0.1,

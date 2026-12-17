@@ -224,6 +224,8 @@ pub enum Desk {
     TogglePart(usize, String),
     /// Back to the style's designed size.
     ResetSize(usize),
+    /// Keeps a widget where it is, or lets it be dragged again.
+    ToggleLock(usize),
     /// Puts a clock behind the wallpaper's subject, or back in front.
     ToggleDepth(usize),
     /// Takes a clock's date out of it, to be moved, or puts it back.

@@ -1240,6 +1240,12 @@ impl App {
                     .rev()
                     .find(|(_, r)| r.contains(lx, ly))
                     .copied()
+                && !self
+                    .config
+                    .desktop
+                    .widgets
+                    .get(widget)
+                    .is_some_and(|w| w.locked)
             {
                 let grab = self.grab_at(i, widget, r, (lx, ly));
                 self.desks[i].drag = Some(Drag {
@@ -1261,6 +1267,16 @@ impl App {
                 .find(|(_, r)| r.contains(lx, ly))
                 .copied()
             {
+                // Locked: the press belongs to the widget but starts no drag.
+                if self
+                    .config
+                    .desktop
+                    .widgets
+                    .get(widget)
+                    .is_some_and(|w| w.locked)
+                {
+                    return;
+                }
                 let grab = self.grab_at(i, widget, r, (lx, ly));
                 self.desks[i].drag = Some(Drag {
                     widget,
@@ -1299,6 +1315,17 @@ impl App {
         }
         if let Some((widget, r)) = under {
             self.focus_widget(Some(widget));
+            // Locked: selectable, but not moved or resized.
+            if self
+                .config
+                .desktop
+                .widgets
+                .get(widget)
+                .is_some_and(|w| w.locked)
+            {
+                self.desks[i].dirty = true;
+                return;
+            }
             let grab = self.grab_at(i, widget, r, (lx, ly));
             self.desks[i].drag = Some(Drag {
                 widget,
@@ -1597,6 +1624,11 @@ impl App {
                 })
                 .collect(),
         ));
+        entries.push(Entry::Icon(
+            7,
+            word(if widget.locked { "unlock" } else { "lock" }).into(),
+            crate::icons::LOCK,
+        ));
         entries.push(Entry::Separator);
         entries.push(Entry::Icon(
             1,
@@ -1626,6 +1658,7 @@ impl App {
             4 => self.perform(Action::Desk(Desk::NotesFolder)),
             5 => self.perform(Action::Desk(Desk::ToggleDepth(index))),
             6 => self.perform(Action::Desk(Desk::ToggleDate(index))),
+            7 => self.perform(Action::Desk(Desk::ToggleLock(index))),
             n => {
                 let Some(w) = self.config.desktop.widgets.get_mut(index) else {
                     return;
@@ -1944,6 +1977,13 @@ impl App {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
                     w.date_free = !w.date_free;
                     self.save_desktop();
+                }
+            }
+            Desk::ToggleLock(index) => {
+                if let Some(w) = self.config.desktop.widgets.get_mut(index) {
+                    w.locked = !w.locked;
+                    self.save_desktop();
+                    self.mark_desks_dirty();
                 }
             }
             Desk::ToggleDepth(index) => {

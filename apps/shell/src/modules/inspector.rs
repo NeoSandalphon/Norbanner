@@ -249,6 +249,9 @@ fn rows(
     }
     select_row(ui, y, word("menu_background"), DeskList::Background);
     y += STEP;
+    let action = Action::Desk(Desk::ToggleLock(index));
+    switch(ui, x, y, word("lock"), widget.locked, action);
+    y += STEP;
     if widget.kind == "clock" {
         let action = Action::Desk(Desk::ToggleDepth(index));
         switch(ui, x, y, word("depth"), widget.depth, action);
