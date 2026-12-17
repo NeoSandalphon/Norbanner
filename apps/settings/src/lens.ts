@@ -47,9 +47,11 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, shape.w - gl_FragCoord.y);
   bool dark = ink.a > 0.5;
   vec3 shade = dark ? ink.rgb * 0.6 : mix(ink.rgb, vec3(1.0), 0.6);
+  // Below the default tint (22 %) the glass fades out too, so 0 is clear.
+  float ramp = min(tinted / 0.22, 1.0);
   if (shape.z < 0.5) {
     // The window itself: the same glass, frosted and quieter.
-    result = vec4(mix(soft(p, 22.0), shade, (dark ? 0.46 : 0.75) + tinted * 0.4), 1.0);
+    result = vec4(mix(soft(p, 22.0), shade, ramp * ((dark ? 0.46 : 0.75) + tinted * 0.4)), 1.0);
     return;
   }
   float d = field(p);
@@ -77,10 +79,11 @@ void main() {
   float grey = dot(seen, vec3(0.2126, 0.7152, 0.0722));
   seen = clamp(mix(vec3(grey), seen, 1.18), 0.0, 1.0);
 
-  // Tint, only as strong as the words on it need.
+  // Tint, only as strong as the words on it need; it fades out with the
+  // slider too.
   float luma = dot(soft(p, 40.0), vec3(0.2126, 0.7152, 0.0722));
   float clash = dark ? smoothstep(0.2, 0.75, luma) : 1.0 - smoothstep(0.25, 0.8, luma);
-  float tint = clamp(tinted * 0.6 + max(tinted, 0.28) * 2.7 * clash + (dark ? 0.16 : 0.24), 0.0, 0.92);
+  float tint = clamp((tinted * 0.6 + max(tinted, 0.28) * 2.7 * clash + (dark ? 0.16 : 0.24)) * ramp, 0.0, 0.92);
   seen = mix(seen, shade, tint);
 
   float facing = dot(n, normalize(vec2(-0.55, -0.83)));
